@@ -155,8 +155,10 @@ const defaultModelMaxTokens = 1024
 func NewClaudeExecutor(cfg *config.Config) *ClaudeExecutor { return &ClaudeExecutor{cfg: cfg} }
 
 // applyEgressHeaderInterceptor invokes the plugin EgressHeaderInterceptor chain
-// (if configured) and applies the returned Headers/ClearHeaders mutations to
-// httpReq in place. Body/cch are never touched.
+// (if configured) and wholesale-replaces httpReq headers with the host's
+// returned set. The host already returns the complete final header map (original
+// headers with plugin overrides merged and ClearHeaders applied internally via
+// mergeHeaders), so the executor adopts it as-is. Body/cch are never touched.
 func (e *ClaudeExecutor) applyEgressHeaderInterceptor(ctx context.Context, httpReq *http.Request, model string, stream bool) {
 	if e.pluginHost == nil || httpReq == nil {
 		return
@@ -166,15 +168,8 @@ func (e *ClaudeExecutor) applyEgressHeaderInterceptor(ctx context.Context, httpR
 		Model:   model,
 		Stream:  stream,
 	})
-	for _, key := range resp.ClearHeaders {
-		httpReq.Header.Del(key)
-	}
-	for key, vals := range resp.Headers {
-		if len(vals) == 0 {
-			httpReq.Header.Del(key)
-			continue
-		}
-		httpReq.Header[http.CanonicalHeaderKey(key)] = append([]string(nil), vals...)
+	if resp.Headers != nil {
+		httpReq.Header = resp.Headers
 	}
 }
 

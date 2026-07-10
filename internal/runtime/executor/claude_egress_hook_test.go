@@ -22,12 +22,23 @@ type stubEgressHeaderHost struct {
 	clearHeaders []string
 }
 
+// InterceptEgressHeaders mirrors the real pluginhost.Host contract: clone
+// incoming headers, apply clears, merge overrides, return the full final set.
 func (s *stubEgressHeaderHost) InterceptEgressHeaders(_ context.Context, req pluginapi.EgressHeaderInterceptRequest) pluginapi.EgressHeaderInterceptResponse {
 	s.calls++
-	_ = req
+	result := req.Headers.Clone()
+	for _, key := range s.clearHeaders {
+		result.Del(key)
+	}
+	for key, vals := range s.setHeaders {
+		if len(vals) == 0 {
+			result.Del(key)
+			continue
+		}
+		result[http.CanonicalHeaderKey(key)] = append([]string(nil), vals...)
+	}
 	return pluginapi.EgressHeaderInterceptResponse{
-		Headers:      s.setHeaders,
-		ClearHeaders: s.clearHeaders,
+		Headers: result,
 	}
 }
 
