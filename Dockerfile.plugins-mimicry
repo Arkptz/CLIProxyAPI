@@ -1,0 +1,62 @@
+# Plugin-capable CLIProxyAPI image with the cc-mimicry plugin baked in.
+#
+# Same CGO_ENABLED=1 host build as Dockerfile.plugins (so the host can dlopen
+# native .so plugins), plus the cc-mimicry .so copied straight from its published
+# artifact image — no local plugin source checkout or build-time volume needed.
+#
+# The plugin image is a distroless artifact carrier; we only COPY its .so out.
+# Pin an exact plugin version (never :latest) so the baked plugin is reproducible.
+# The plugin's SDK pin (ghcr label cc-mimicry.cpa-sdk-version) MUST match the CPA
+# version this repo builds, or the .so will fail to link at load time.
+#
+# Build:
+#   docker build -f Dockerfile.plugins-mimicry -t cc-relay/cliproxyapi:mimicry .
+
+ARG PLUGIN_IMAGE=ghcr.io/arkptz/cc-mimicry:0.1.0
+
+FROM golang:1.26-bookworm AS builder
+
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends build-essential git \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+
+ARG VERSION=dev
+ARG COMMIT=none
+ARG BUILD_DATE=unknown
+
+RUN CGO_ENABLED=1 GOOS=linux go build \
+    -buildvcs=false \
+    -ldflags="-s -w -X 'main.Version=${VERSION}' -X 'main.Commit=${COMMIT}' -X 'main.BuildDate=${BUILD_DATE}'" \
+    -o ./CLIProxyAPI ./cmd/server/
+
+FROM debian:bookworm
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tzdata ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN mkdir -p /CLIProxyAPI/plugins/linux/amd64
+
+COPY --from=builder ./app/CLIProxyAPI /CLIProxyAPI/CLIProxyAPI
+COPY config.example.yaml /CLIProxyAPI/config.example.yaml
+
+# Bake the cc-mimicry .so into the arch-scoped dir the host scans
+# (plugins/<goos>/<goarch>/). The plugin ID is the filename without extension.
+ARG PLUGIN_IMAGE
+COPY --from=${PLUGIN_IMAGE} /plugin/cc-mimicry.so /CLIProxyAPI/plugins/linux/amd64/cc-mimicry.so
+
+WORKDIR /CLIProxyAPI
+
+EXPOSE 8317
+
+ENV TZ=Asia/Shanghai
+RUN cp /usr/share/zoneinfo/${TZ} /etc/localtime && echo "${TZ}" > /etc/timezone
+
+CMD ["./CLIProxyAPI"]
