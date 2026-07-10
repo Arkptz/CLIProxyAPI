@@ -14,6 +14,8 @@
 
 ARG PLUGIN_IMAGE=ghcr.io/arkptz/cc-mimicry:0.1.0
 
+FROM ${PLUGIN_IMAGE} AS plugin
+
 FROM golang:1.26-bookworm AS builder
 
 WORKDIR /app
@@ -49,8 +51,7 @@ COPY config.example.yaml /CLIProxyAPI/config.example.yaml
 
 # Bake the cc-mimicry .so into the arch-scoped dir the host scans
 # (plugins/<goos>/<goarch>/). The plugin ID is the filename without extension.
-ARG PLUGIN_IMAGE
-COPY --from=${PLUGIN_IMAGE} /plugin/cc-mimicry.so /CLIProxyAPI/plugins/linux/amd64/cc-mimicry.so
+COPY --from=plugin /plugin/cc-mimicry.so /CLIProxyAPI/plugins/linux/amd64/cc-mimicry.so
 
 WORKDIR /CLIProxyAPI
 
