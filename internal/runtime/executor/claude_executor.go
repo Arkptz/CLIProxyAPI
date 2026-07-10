@@ -13,6 +13,7 @@ import (
 	sigcompat "github.com/router-for-me/CLIProxyAPI/v7/internal/signature"
 	"github.com/router-for-me/CLIProxyAPI/v7/internal/util"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v7/sdk/cliproxy/auth"
+	"github.com/router-for-me/CLIProxyAPI/v7/sdk/pluginapi"
 	log "github.com/sirupsen/logrus"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -25,6 +26,21 @@ type ClaudeExecutor struct {
 	requestLogProvider      string
 	upstreamModelNormalizer func(string) string
 	oauthProfileFetcher     claudeOAuthProfileFetcher
+	pluginHost              EgressHeaderInterceptorHost
+}
+
+// EgressHeaderInterceptorHost is the minimal plugin-host surface the executor
+// needs to apply the EgressHeaderInterceptor hook. It is satisfied by
+// *pluginhost.Host without importing that package here.
+type EgressHeaderInterceptorHost interface {
+	InterceptEgressHeaders(context.Context, pluginapi.EgressHeaderInterceptRequest) pluginapi.EgressHeaderInterceptResponse
+}
+
+// SetPluginHost wires a plugin host for the EgressHeaderInterceptor hook.
+// Nil (default) disables the hook, keeping the executor usable in tests
+// without a live plugin runtime.
+func (e *ClaudeExecutor) SetPluginHost(host EgressHeaderInterceptorHost) {
+	e.pluginHost = host
 }
 
 type claudeOAuthCancellationError struct {
@@ -137,6 +153,30 @@ func logClaudeSignatureSanitizeReport(ctx context.Context, baseModel string, rep
 const defaultModelMaxTokens = 1024
 
 func NewClaudeExecutor(cfg *config.Config) *ClaudeExecutor { return &ClaudeExecutor{cfg: cfg} }
+
+// applyEgressHeaderInterceptor invokes the plugin EgressHeaderInterceptor chain
+// (if configured) and applies the returned Headers/ClearHeaders mutations to
+// httpReq in place. Body/cch are never touched.
+func (e *ClaudeExecutor) applyEgressHeaderInterceptor(ctx context.Context, httpReq *http.Request, model string, stream bool) {
+	if e.pluginHost == nil || httpReq == nil {
+		return
+	}
+	resp := e.pluginHost.InterceptEgressHeaders(ctx, pluginapi.EgressHeaderInterceptRequest{
+		Headers: httpReq.Header.Clone(),
+		Model:   model,
+		Stream:  stream,
+	})
+	for _, key := range resp.ClearHeaders {
+		httpReq.Header.Del(key)
+	}
+	for key, vals := range resp.Headers {
+		if len(vals) == 0 {
+			httpReq.Header.Del(key)
+			continue
+		}
+		httpReq.Header[http.CanonicalHeaderKey(key)] = append([]string(nil), vals...)
+	}
+}
 
 func (e *ClaudeExecutor) Identifier() string { return "claude" }
 

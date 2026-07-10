@@ -289,7 +289,11 @@ func (s *Service) registerExecutorForAuth(a *coreauth.Auth, forceReplace bool) {
 	case "antigravity":
 		s.coreManager.RegisterExecutor(executor.NewAntigravityExecutor(cfg))
 	case "claude":
-		s.coreManager.RegisterExecutor(executor.NewClaudeExecutor(cfg))
+		claudeExec := executor.NewClaudeExecutor(cfg)
+		if s.pluginHost != nil {
+			claudeExec.SetPluginHost(s.pluginHost)
+		}
+		s.coreManager.RegisterExecutor(claudeExec)
 	case "kimi":
 		s.coreManager.RegisterExecutor(executor.NewKimiExecutor(cfg))
 	case "xai":

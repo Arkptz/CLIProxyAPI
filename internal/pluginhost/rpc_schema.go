@@ -40,6 +40,7 @@ type rpcCapabilities struct {
 	ResponseInterceptor           bool                         `json:"response_interceptor"`
 	StreamChunkInterceptor        bool                         `json:"response_stream_interceptor"`
 	WebSocketResponseObserver     bool                         `json:"websocket_response_observer"`
+	EgressHeaderInterceptor       bool                         `json:"egress_header_interceptor"`
 	ThinkingApplier               bool                         `json:"thinking_applier"`
 	UsagePlugin                   bool                         `json:"usage_plugin"`
 	CommandLinePlugin             bool                         `json:"command_line_plugin"`
@@ -116,6 +117,11 @@ type rpcWebSocketResponseEvent struct {
 	HostCallbackID string `json:"host_callback_id,omitempty"`
 }
 
+type rpcEgressHeaderInterceptRequest struct {
+	pluginapi.EgressHeaderInterceptRequest
+	HostCallbackID string `json:"host_callback_id,omitempty"`
+}
+
 type rpcThinkingApplyRequest struct {
 	pluginapi.ThinkingApplyRequest
 	HostCallbackID string `json:"host_callback_id,omitempty"`
@@ -157,6 +163,7 @@ func rpcCapabilitiesFromPlugin(plugin pluginapi.Plugin) rpcCapabilities {
 		ResponseInterceptor:           caps.ResponseInterceptor != nil,
 		StreamChunkInterceptor:        caps.StreamChunkInterceptor != nil,
 		WebSocketResponseObserver:     caps.WebSocketResponseObserver != nil,
+		EgressHeaderInterceptor:       caps.EgressHeaderInterceptor != nil,
 		ThinkingApplier:               caps.ThinkingApplier != nil,
 		UsagePlugin:                   caps.UsagePlugin != nil,
 		CommandLinePlugin:             caps.CommandLinePlugin != nil,

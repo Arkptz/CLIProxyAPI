@@ -136,6 +136,9 @@ func registerRPCPlugin(ctx context.Context, host *Host, id string, client plugin
 	if resp.Capabilities.WebSocketResponseObserver {
 		plugin.Capabilities.WebSocketResponseObserver = adapter
 	}
+	if resp.Capabilities.EgressHeaderInterceptor {
+		plugin.Capabilities.EgressHeaderInterceptor = adapter
+	}
 	if resp.Capabilities.ThinkingApplier {
 		plugin.Capabilities.ThinkingApplier = rpcThinkingApplier{rpcPluginAdapter: adapter}
 	}
@@ -215,6 +218,12 @@ func sanitizePluginRequest(request any) any {
 		req.Metadata = sanitizePluginMetadata(req.Metadata)
 		return req
 	case pluginapi.WebSocketResponseEvent:
+		req.Metadata = sanitizePluginMetadata(req.Metadata)
+		return req
+	case pluginapi.EgressHeaderInterceptRequest:
+		req.Metadata = sanitizePluginMetadata(req.Metadata)
+		return req
+	case rpcEgressHeaderInterceptRequest:
 		req.Metadata = sanitizePluginMetadata(req.Metadata)
 		return req
 	case rpcRequestInterceptRequest:
@@ -547,6 +556,15 @@ func (a *rpcPluginAdapter) ObserveWebSocketResponseEvent(ctx context.Context, ev
 		HostCallbackID:         callbackID,
 	})
 	return errCall
+}
+
+func (a *rpcPluginAdapter) InterceptEgressHeaders(ctx context.Context, req pluginapi.EgressHeaderInterceptRequest) (pluginapi.EgressHeaderInterceptResponse, error) {
+	callbackID, closeCallback := a.openHostCallbackContext(ctx)
+	defer closeCallback()
+	return callPlugin[pluginapi.EgressHeaderInterceptResponse](ctx, a.client, pluginabi.MethodEgressHeaderIntercept, rpcEgressHeaderInterceptRequest{
+		EgressHeaderInterceptRequest: req,
+		HostCallbackID:               callbackID,
+	})
 }
 
 func (a rpcThinkingApplier) ApplyThinking(ctx context.Context, req pluginapi.ThinkingApplyRequest) (pluginapi.PayloadResponse, error) {
