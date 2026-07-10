@@ -122,6 +122,9 @@ func registerRPCPlugin(ctx context.Context, host *Host, id string, client plugin
 	if resp.Capabilities.StreamChunkInterceptor {
 		plugin.Capabilities.StreamChunkInterceptor = adapter
 	}
+	if resp.Capabilities.EgressHeaderInterceptor {
+		plugin.Capabilities.EgressHeaderInterceptor = adapter
+	}
 	if resp.Capabilities.ThinkingApplier {
 		plugin.Capabilities.ThinkingApplier = rpcThinkingApplier{rpcPluginAdapter: adapter}
 	}
@@ -195,6 +198,12 @@ func sanitizePluginRequest(request any) any {
 		req.Metadata = sanitizePluginMetadata(req.Metadata)
 		return req
 	case pluginapi.StreamChunkInterceptRequest:
+		req.Metadata = sanitizePluginMetadata(req.Metadata)
+		return req
+	case pluginapi.EgressHeaderInterceptRequest:
+		req.Metadata = sanitizePluginMetadata(req.Metadata)
+		return req
+	case rpcEgressHeaderInterceptRequest:
 		req.Metadata = sanitizePluginMetadata(req.Metadata)
 		return req
 	case rpcRequestInterceptRequest:
@@ -499,6 +508,15 @@ func (a *rpcPluginAdapter) InterceptStreamChunk(ctx context.Context, req plugina
 	return callPlugin[pluginapi.StreamChunkInterceptResponse](ctx, a.client, pluginabi.MethodResponseInterceptStreamChunk, rpcStreamChunkInterceptRequest{
 		StreamChunkInterceptRequest: req,
 		HostCallbackID:              callbackID,
+	})
+}
+
+func (a *rpcPluginAdapter) InterceptEgressHeaders(ctx context.Context, req pluginapi.EgressHeaderInterceptRequest) (pluginapi.EgressHeaderInterceptResponse, error) {
+	callbackID, closeCallback := a.openHostCallbackContext(ctx)
+	defer closeCallback()
+	return callPlugin[pluginapi.EgressHeaderInterceptResponse](ctx, a.client, pluginabi.MethodEgressHeaderIntercept, rpcEgressHeaderInterceptRequest{
+		EgressHeaderInterceptRequest: req,
+		HostCallbackID:               callbackID,
 	})
 }
 

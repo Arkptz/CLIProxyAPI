@@ -27,6 +27,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v7/internal/util"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v7/sdk/cliproxy/auth"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v7/sdk/cliproxy/executor"
+	"github.com/router-for-me/CLIProxyAPI/v7/sdk/pluginapi"
 	sdktranslator "github.com/router-for-me/CLIProxyAPI/v7/sdk/translator"
 	log "github.com/sirupsen/logrus"
 	"github.com/tidwall/gjson"
@@ -38,7 +39,22 @@ import (
 // ClaudeExecutor is a stateless executor for Anthropic Claude over the messages API.
 // If api_key is unavailable on auth, it falls back to legacy via ClientAdapter.
 type ClaudeExecutor struct {
-	cfg *config.Config
+	cfg        *config.Config
+	pluginHost EgressHeaderInterceptorHost
+}
+
+// EgressHeaderInterceptorHost is the minimal plugin-host surface the executor
+// needs to apply the EgressHeaderInterceptor hook. It is satisfied by
+// *pluginhost.Host without importing that package here.
+type EgressHeaderInterceptorHost interface {
+	InterceptEgressHeaders(context.Context, pluginapi.EgressHeaderInterceptRequest) pluginapi.EgressHeaderInterceptResponse
+}
+
+// SetPluginHost wires a plugin host for the EgressHeaderInterceptor hook.
+// Nil (default) disables the hook, keeping the executor usable in tests
+// without a live plugin runtime.
+func (e *ClaudeExecutor) SetPluginHost(host EgressHeaderInterceptorHost) {
+	e.pluginHost = host
 }
 
 // claudeToolPrefix is empty to match real Claude Code behavior (no tool name prefix).
@@ -150,6 +166,30 @@ var oauthToolsToRemove = map[string]bool{}
 const defaultModelMaxTokens = 1024
 
 func NewClaudeExecutor(cfg *config.Config) *ClaudeExecutor { return &ClaudeExecutor{cfg: cfg} }
+
+// applyEgressHeaderInterceptor invokes the plugin EgressHeaderInterceptor chain
+// (if configured) and applies the returned Headers/ClearHeaders mutations to
+// httpReq in place. Body/cch are never touched.
+func (e *ClaudeExecutor) applyEgressHeaderInterceptor(ctx context.Context, httpReq *http.Request, model string, stream bool) {
+	if e.pluginHost == nil || httpReq == nil {
+		return
+	}
+	resp := e.pluginHost.InterceptEgressHeaders(ctx, pluginapi.EgressHeaderInterceptRequest{
+		Headers: httpReq.Header.Clone(),
+		Model:   model,
+		Stream:  stream,
+	})
+	for _, key := range resp.ClearHeaders {
+		httpReq.Header.Del(key)
+	}
+	for key, vals := range resp.Headers {
+		if len(vals) == 0 {
+			httpReq.Header.Del(key)
+			continue
+		}
+		httpReq.Header[http.CanonicalHeaderKey(key)] = append([]string(nil), vals...)
+	}
+}
 
 func (e *ClaudeExecutor) Identifier() string { return "claude" }
 
@@ -289,6 +329,7 @@ func (e *ClaudeExecutor) Execute(ctx context.Context, auth *cliproxyauth.Auth, r
 	if errHeaders := applyClaudeHeaders(httpReq, auth, apiKey, false, extraBetas, e.cfg); errHeaders != nil {
 		return resp, errHeaders
 	}
+	e.applyEgressHeaderInterceptor(ctx, httpReq, baseModel, false)
 	var authID, authLabel, authType, authValue string
 	if auth != nil {
 		authID = auth.ID
@@ -478,6 +519,7 @@ func (e *ClaudeExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.A
 	if errHeaders := applyClaudeHeaders(httpReq, auth, apiKey, true, extraBetas, e.cfg); errHeaders != nil {
 		return nil, errHeaders
 	}
+	e.applyEgressHeaderInterceptor(ctx, httpReq, baseModel, true)
 	var authID, authLabel, authType, authValue string
 	if auth != nil {
 		authID = auth.ID
@@ -734,6 +776,7 @@ func (e *ClaudeExecutor) CountTokens(ctx context.Context, auth *cliproxyauth.Aut
 	if errHeaders := applyClaudeHeaders(httpReq, auth, apiKey, false, extraBetas, e.cfg); errHeaders != nil {
 		return cliproxyexecutor.Response{}, errHeaders
 	}
+	e.applyEgressHeaderInterceptor(ctx, httpReq, baseModel, false)
 	var authID, authLabel, authType, authValue string
 	if auth != nil {
 		authID = auth.ID

@@ -648,6 +648,28 @@ func (h *Host) InterceptResponseExcept(ctx context.Context, req pluginapi.Respon
 	return current
 }
 
+func (h *Host) InterceptEgressHeaders(ctx context.Context, req pluginapi.EgressHeaderInterceptRequest) pluginapi.EgressHeaderInterceptResponse {
+	current := pluginapi.EgressHeaderInterceptResponse{
+		Headers: cloneHeader(req.Headers),
+	}
+	for _, record := range h.activeRecords() {
+		interceptor := record.plugin.Capabilities.EgressHeaderInterceptor
+		if h.isPluginFused(record.id) || interceptor == nil {
+			continue
+		}
+		nextReq := req
+		nextReq.Headers = cloneHeader(current.Headers)
+		nextReq.Metadata = cloneInterceptorMetadata(req.Metadata)
+		resp, errIntercept := interceptor.InterceptEgressHeaders(ctx, nextReq)
+		if errIntercept != nil {
+			log.Warnf("pluginhost: egress header interceptor %s failed: %v", record.id, errIntercept)
+			continue
+		}
+		current.Headers = mergeHeaders(current.Headers, resp.Headers, resp.ClearHeaders)
+	}
+	return current
+}
+
 func (h *Host) InterceptStreamChunk(ctx context.Context, req pluginapi.StreamChunkInterceptRequest) pluginapi.StreamChunkInterceptResponse {
 	return h.InterceptStreamChunkExcept(ctx, req, "")
 }
