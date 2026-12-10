@@ -95,6 +95,25 @@ func (h *Host) callStreamChunkInterceptor(ctx context.Context, record capability
 	return resp, true
 }
 
+func (h *Host) callEgressHeaderInterceptor(ctx context.Context, record capabilityRecord, interceptor pluginapi.EgressHeaderInterceptor, req pluginapi.EgressHeaderInterceptRequest) (out pluginapi.EgressHeaderInterceptResponse, ok bool) {
+	if h == nil || interceptor == nil || h.isPluginFused(record.id) || !h.recordCurrent(record) {
+		return pluginapi.EgressHeaderInterceptResponse{}, false
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			h.fusePlugin(record.id, "EgressHeaderInterceptor.InterceptEgressHeaders", recovered)
+			out = pluginapi.EgressHeaderInterceptResponse{}
+			ok = false
+		}
+	}()
+	resp, errIntercept := interceptor.InterceptEgressHeaders(ctx, req)
+	if errIntercept != nil {
+		log.Warnf("pluginhost: egress header interceptor %s failed: %v", record.id, errIntercept)
+		return pluginapi.EgressHeaderInterceptResponse{}, false
+	}
+	return resp, true
+}
+
 func (h *Host) callWebSocketResponseObserver(ctx context.Context, record capabilityRecord, observer pluginapi.WebSocketResponseObserver, event pluginapi.WebSocketResponseEvent) {
 	if h == nil || observer == nil || h.isPluginFused(record.id) || !h.recordCurrent(record) {
 		return
@@ -352,6 +371,25 @@ func (h *Host) InterceptResponseExcept(ctx context.Context, req pluginapi.Respon
 			if len(resp.Body) > 0 {
 				current.Body = bytes.Clone(resp.Body)
 			}
+		}
+	}
+	return current
+}
+
+func (h *Host) InterceptEgressHeaders(ctx context.Context, req pluginapi.EgressHeaderInterceptRequest) pluginapi.EgressHeaderInterceptResponse {
+	current := pluginapi.EgressHeaderInterceptResponse{
+		Headers: cloneHeader(req.Headers),
+	}
+	for _, record := range h.activeRecords() {
+		interceptor := record.plugin.Capabilities.EgressHeaderInterceptor
+		if h.isPluginFused(record.id) || interceptor == nil {
+			continue
+		}
+		nextReq := req
+		nextReq.Headers = cloneHeader(current.Headers)
+		nextReq.Metadata = cloneInterceptorMetadata(req.Metadata)
+		if resp, ok := h.callEgressHeaderInterceptor(ctx, record, interceptor, nextReq); ok {
+			current.Headers = mergeHeaders(current.Headers, resp.Headers, resp.ClearHeaders)
 		}
 	}
 	return current

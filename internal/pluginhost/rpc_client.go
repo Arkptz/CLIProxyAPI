@@ -268,6 +268,10 @@ func registerRPCPluginWithOutcome(ctx context.Context, host *Host, id string, cl
 	if resp.Capabilities.CompactionProvider {
 		plugin.Capabilities.CompactionProvider = adapter
 	}
+
+	if resp.Capabilities.EgressHeaderInterceptor {
+		plugin.Capabilities.EgressHeaderInterceptor = adapter
+	}
 	if resp.Capabilities.ThinkingApplier {
 		plugin.Capabilities.ThinkingApplier = rpcThinkingApplier{rpcPluginAdapter: adapter}
 	}
@@ -398,6 +402,12 @@ func sanitizePluginRequest(request any) any {
 		req.Metadata = sanitizePluginMetadata(req.Metadata)
 		return req
 	case pluginapi.WebSocketResponseEvent:
+		req.Metadata = sanitizePluginMetadata(req.Metadata)
+		return req
+	case pluginapi.EgressHeaderInterceptRequest:
+		req.Metadata = sanitizePluginMetadata(req.Metadata)
+		return req
+	case rpcEgressHeaderInterceptRequest:
 		req.Metadata = sanitizePluginMetadata(req.Metadata)
 		return req
 	case rpcRequestInterceptRequest:
@@ -945,6 +955,15 @@ func (a *rpcPluginAdapter) ExpandCompaction(ctx context.Context, req pluginapi.C
 	return callPlugin[pluginapi.CompactionExpandResponse](ctx, a.client, pluginabi.MethodCompactionExpand, rpcCompactionExpandRequest{
 		CompactionExpandRequest: req,
 		HostCallbackID:          callbackID,
+	})
+}
+
+func (a *rpcPluginAdapter) InterceptEgressHeaders(ctx context.Context, req pluginapi.EgressHeaderInterceptRequest) (pluginapi.EgressHeaderInterceptResponse, error) {
+	callbackID, closeCallback := a.openHostCallbackContext(ctx)
+	defer closeCallback()
+	return callPlugin[pluginapi.EgressHeaderInterceptResponse](ctx, a.client, pluginabi.MethodEgressHeaderIntercept, rpcEgressHeaderInterceptRequest{
+		EgressHeaderInterceptRequest: req,
+		HostCallbackID:               callbackID,
 	})
 }
 

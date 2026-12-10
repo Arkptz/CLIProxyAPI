@@ -20,6 +20,7 @@ type rpcRegistration struct {
 }
 
 type rpcCapabilities struct {
+	EgressHeaderInterceptor           bool                         `json:"egress_header_interceptor"`
 	ModelRegistrar                    bool                         `json:"model_registrar"`
 	ModelProvider                     bool                         `json:"model_provider"`
 	AuthProvider                      bool                         `json:"auth_provider"`
@@ -147,6 +148,11 @@ type rpcWebSocketResponseEvent struct {
 	HostCallbackID string `json:"host_callback_id,omitempty"`
 }
 
+type rpcEgressHeaderInterceptRequest struct {
+	pluginapi.EgressHeaderInterceptRequest
+	HostCallbackID string `json:"host_callback_id,omitempty"`
+}
+
 type rpcCompactionRequest struct {
 	pluginapi.CompactionRequest
 	HostCallbackID string `json:"host_callback_id,omitempty"`
@@ -266,6 +272,7 @@ func schedulerWantsPickCancel(caps pluginapi.Capabilities) bool {
 func rpcCapabilitiesFromPlugin(plugin pluginapi.Plugin) rpcCapabilities {
 	caps := plugin.Capabilities
 	return rpcCapabilities{
+		EgressHeaderInterceptor:           caps.EgressHeaderInterceptor != nil,
 		ModelRegistrar:                    caps.ModelRegistrar != nil,
 		ModelProvider:                     caps.ModelProvider != nil,
 		AuthProvider:                      hasAuthProviderCap(caps),

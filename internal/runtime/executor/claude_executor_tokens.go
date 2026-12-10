@@ -283,6 +283,7 @@ func (e *ClaudeExecutor) countTokensUpstream(ctx context.Context, auth *cliproxy
 	if errHeaders := applyClaudeHeaders(httpReq, auth, apiKey, false, extraBetas, body, e.cfg, incomingHeaders, confirmedClaudeCode && !cloaked, claudeSessionID); errHeaders != nil {
 		return cliproxyexecutor.Response{}, errHeaders
 	}
+	e.applyEgressHeaderInterceptor(ctx, httpReq, baseModel, false)
 	var authID, authLabel, authType, authValue string
 	if auth != nil {
 		authID = auth.ID

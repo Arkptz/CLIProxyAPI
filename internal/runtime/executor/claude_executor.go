@@ -23,6 +23,7 @@ import (
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
 	cliproxysession "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/session"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 	sdktranslator "github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
 	log "github.com/sirupsen/logrus"
 )
@@ -41,6 +42,21 @@ type ClaudeExecutor struct {
 	oauthToolAliases *claudeOAuthToolAliasStore
 	threadBetas      *helps.ClaudeThreadBetaStore
 	advisorOwners    *helps.ClaudeAdvisorOwnerStore
+	pluginHost       EgressHeaderInterceptorHost
+}
+
+// EgressHeaderInterceptorHost is the minimal plugin-host surface the executor
+// needs to apply the EgressHeaderInterceptor hook. It is satisfied by
+// *pluginhost.Host without importing that package here.
+type EgressHeaderInterceptorHost interface {
+	InterceptEgressHeaders(context.Context, pluginapi.EgressHeaderInterceptRequest) pluginapi.EgressHeaderInterceptResponse
+}
+
+// SetPluginHost wires a plugin host for the EgressHeaderInterceptor hook.
+// Nil (default) disables the hook, keeping the executor usable in tests
+// without a live plugin runtime.
+func (e *ClaudeExecutor) SetPluginHost(host EgressHeaderInterceptorHost) {
+	e.pluginHost = host
 }
 
 type claudeOAuthCancellationError struct {
@@ -531,6 +547,25 @@ func (e *ClaudeExecutor) prepareClaudeThreadBetas(ctx context.Context, request *
 func (e ClaudeExecutor) WithConfig(cfg *config.Config) *ClaudeExecutor {
 	e.cfg = cfg
 	return &e
+}
+
+// applyEgressHeaderInterceptor invokes the plugin EgressHeaderInterceptor chain
+// (if configured) and wholesale-replaces httpReq headers with the host's
+// returned set. The host already returns the complete final header map (original
+// headers with plugin overrides merged and ClearHeaders applied internally via
+// mergeHeaders), so the executor adopts it as-is. Body/cch are never touched.
+func (e *ClaudeExecutor) applyEgressHeaderInterceptor(ctx context.Context, httpReq *http.Request, model string, stream bool) {
+	if e.pluginHost == nil || httpReq == nil {
+		return
+	}
+	resp := e.pluginHost.InterceptEgressHeaders(ctx, pluginapi.EgressHeaderInterceptRequest{
+		Headers: httpReq.Header.Clone(),
+		Model:   model,
+		Stream:  stream,
+	})
+	if resp.Headers != nil {
+		httpReq.Header = resp.Headers
+	}
 }
 
 func (e *ClaudeExecutor) Identifier() string { return "claude" }

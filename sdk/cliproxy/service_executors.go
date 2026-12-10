@@ -407,7 +407,9 @@ func (s *Service) registerExecutorForAuth(a *coreauth.Auth, forceReplace bool) {
 				return
 			}
 		}
-		s.registerExecutor(executor.NewClaudeExecutor(cfg))
+		claudeExec := executor.NewClaudeExecutor(cfg)
+		claudeExec.SetPluginHost(s.pluginHost)
+		s.registerExecutor(claudeExec)
 	case "kimi", "kimi-ai", "kimi.ai", "kimi.com":
 		s.registerExecutor(executor.NewKimiExecutor(cfg))
 	case "xai":

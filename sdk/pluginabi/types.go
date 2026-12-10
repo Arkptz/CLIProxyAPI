@@ -123,6 +123,11 @@ const (
 	MethodRequestPatchBodyAfter  = "request.patch_body_after"
 	MethodRequestComplete        = "request.complete"
 
+	// MethodEgressHeaderIntercept lets a plugin override the final outbound
+	// HTTP headers after the executor's applyClaudeHeaders and before request
+	// logging + httpClient.Do. Headers-only; body/cch must not be mutated.
+	MethodEgressHeaderIntercept = "egress.header_intercept"
+
 	MethodResponseTranslate            = "response.translate"
 	MethodResponseNormalizeBefore      = "response.normalize_before"
 	MethodResponseNormalizeAfter       = "response.normalize_after"

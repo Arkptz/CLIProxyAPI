@@ -172,6 +172,10 @@ type Capabilities struct {
 	// CompactionProvider optionally takes over local Responses compaction summary generation,
 	// capsule sealing, and replay expansion at executor compaction boundaries.
 	CompactionProvider CompactionProvider
+	// EgressHeaderInterceptor overrides final outbound HTTP headers after the
+	// executor's applyClaudeHeaders and before request logging + httpClient.Do.
+	// Headers-only: implementations must not mutate the request body.
+	EgressHeaderInterceptor EgressHeaderInterceptor
 	// ThinkingApplier applies validated thinking configuration to provider payloads.
 	ThinkingApplier ThinkingApplier
 	// UsagePlugin receives completed usage records.
@@ -1569,6 +1573,34 @@ type StreamChunkInterceptor interface {
 // WebSocketResponseObserver observes upstream WebSocket response events received during execution.
 type WebSocketResponseObserver interface {
 	ObserveWebSocketResponseEvent(context.Context, WebSocketResponseEvent) error
+}
+
+// EgressHeaderInterceptor overrides final outbound HTTP headers after the
+// executor's applyClaudeHeaders. Runs inside the executor, after all built-in
+// header logic, before request logging and httpClient.Do. Headers-only: the
+// hook MUST NOT mutate the request body (cch is already signed at this point).
+type EgressHeaderInterceptor interface {
+	InterceptEgressHeaders(context.Context, EgressHeaderInterceptRequest) (EgressHeaderInterceptResponse, error)
+}
+
+// EgressHeaderInterceptRequest describes the final outbound headers about to be sent upstream.
+type EgressHeaderInterceptRequest struct {
+	// Headers is a clone of the current outbound request headers.
+	Headers http.Header `json:"headers"`
+	// Model is the resolved upstream model identifier.
+	Model string `json:"model"`
+	// Stream reports whether the request expects streaming output.
+	Stream bool `json:"stream"`
+	// Metadata is a best-effort cloned context snapshot. Treat it as read-only and JSON-like.
+	Metadata map[string]any `json:"metadata,omitempty"`
+}
+
+// EgressHeaderInterceptResponse returns header modifications.
+type EgressHeaderInterceptResponse struct {
+	// Headers replaces matching current request headers and preserves headers not mentioned here.
+	Headers http.Header `json:"headers,omitempty"`
+	// ClearHeaders explicitly removes current request headers before Headers is applied.
+	ClearHeaders []string `json:"clear_headers,omitempty"`
 }
 
 // StreamChunkHeaderInitIndex marks the header-only stream initialization interceptor call.
