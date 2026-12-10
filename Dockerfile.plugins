@@ -1,8 +1,7 @@
 # Plugin-capable CLIProxyAPI image.
 #
-# Unlike the stock `eceasy/cli-proxy-api` image (which is built WITHOUT CGO and
-# therefore silently ignores .so plugins), this image is built with CGO_ENABLED=1
-# so the host can dlopen native dynamic-library plugins.
+# This Debian-based image builds with CGO_ENABLED=1 so the host can dlopen
+# native dynamic-library plugins.
 #
 # The plugin .so itself is NOT baked into this image — it is mounted at runtime
 # via a docker volume into /CLIProxyAPI/plugins/linux/amd64/. That keeps this
